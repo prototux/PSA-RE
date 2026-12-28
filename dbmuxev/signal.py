@@ -116,20 +116,36 @@ class Mux:
         return {'selector': self.selector, 'values': hex_out()(self.values)}
 
 
+def matches_sender(sender_variants, ecus):
+    """True if a ``sender_variants`` map (node -> model -> variant ids or PREFIX_* patterns) names one of the ECUs
+    ``{node: (model, variant)}``. An unknown variant (None) is only matched by '*'"""
+    for node, (model, variant) in ecus.items():
+        for pattern in ((sender_variants or {}).get(node) or {}).get(model) or []:
+            if pattern == '*' or pattern == variant:
+                return True
+            if variant is not None and pattern.endswith('*') and variant.startswith(pattern[:-1]):
+                return True
+    return False
+
+
 @dataclass
 class SignalAlternative(Model):
-    """A conflicting observation of a signal: ``note`` explains it, the other fields override the signal's"""
+    """A conflicting observation of a signal: ``note`` explains it, ``sender_variants`` gives the sender ECUs it is
+    valid for, the other fields override the signal's"""
     note: MultiLang = None
+    sender_variants: dict = None
     overrides: dict = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data, **kwargs):
         data = dict(data or {})
         note = MultiLang.of(data.pop('note', None))
-        return cls(note=note, overrides=data)
+        return cls(note=note, sender_variants=data.pop('sender_variants', None), overrides=data)
 
     def to_dict(self):
         out = {'note': dict(self.note)} if self.note else {}
+        if self.sender_variants is not None:
+            out['sender_variants'] = self.sender_variants
         for k, v in self.overrides.items():
             if isinstance(v, (BitRange, MultiLang, ValueTable)):
                 v = str(v) if isinstance(v, BitRange) else v.to_dict()
@@ -278,6 +294,7 @@ class Signal(Model):
         d.pop('alternatives', None)
         d.update(alt.to_dict())
         d.pop('note', None)
+        d.pop('sender_variants', None)
         return Signal.from_dict(d, name=self.name)
 
     # ---- raw <-> physical ----

@@ -249,6 +249,27 @@
       },
       "additionalProperties": false
     },
+    "sender_variants": {
+      "description": "Sender ECUs a frame description is valid for: node (one of the senders) -> ECU model (directory name, diag/<arch>.<variant>/<NODE>/<MODEL>/, as in the ecu_models of the cars) -> software variants (ids of the variants of its ecu.yml). A trailing '*' stands for every variant starting with that prefix, '*' alone for every variant of the model",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/definitions/node_name"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^([A-Z][A-Z0-9_]*\\*?|\\*)$"
+          }
+        }
+      }
+    },
     "signal_alternative": {
       "type": "object",
       "required": [
@@ -257,6 +278,9 @@
       "properties": {
         "note": {
           "$ref": "#/definitions/multilang"
+        },
+        "sender_variants": {
+          "$ref": "#/definitions/sender_variants"
         },
         "bits": {
           "$ref": "#/definitions/bits"
@@ -372,6 +396,10 @@
             "$ref": "#/definitions/node_name"
           },
           "uniqueItems": true
+        },
+        "sender_variants": {
+          "$ref": "#/definitions/sender_variants",
+          "description": "Sender ECUs the main description was confirmed on"
         },
         "receivers": {
           "type": "array",
@@ -567,6 +595,9 @@
       "properties": {
         "note": {
           "$ref": "#/definitions/multilang"
+        },
+        "sender_variants": {
+          "$ref": "#/definitions/sender_variants"
         },
         "length": {
           "type": "integer",
@@ -1162,6 +1193,21 @@
               },
               "functional_id": {
                 "$ref": "#/definitions/hex_or_int"
+              },
+              "address": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255,
+                "description": "can-tp only: address byte of ISO-TP extended addressing, the first byte of every CAN frame of the requests and responses. Needed when several ECUs share the CAN IDs (eg. LIN slaves behind a gateway)"
+              },
+              "cars": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string"
+                },
+                "description": "Cars (cars/<project>.yml) this entry is valid for. Without it, the entry is valid for every car that no other entry with the same transport, bus and protocol names"
               },
               "kline_address": {
                 "$ref": "#/definitions/hex_or_int"

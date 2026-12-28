@@ -16,6 +16,8 @@ It checks every YAML file (architectures, nodes, cars, bus frames, diagnostics) 
 * file names: `<ID>.yml` must match the frame `id`, several frames with the same ID must use `<ID>_<SUFFIX>.yml`, bus directories must be `<network>.<bus>` of `architectures.yml`, diag file names must match the identifier
 * frames: bits inside the frame length, bit ranges in transmission order, overlapping signals (multiplexed signals with exclusive `mux` values are allowed to overlap), value tables that don't fit in the signal width, `invalid`/`default` values, `min > max`, `bool` signals wider than 1 bit, frame type vs bus protocol (a `van` frame on a CAN bus...), 29 bit IDs without `extended`
 * references: senders/receivers/nodes defined in `nodes/<arch>.<variant>.yml` (following the variant `parent`), buses and networks of nodes and cars, `mux` selectors, symlinks
+* sender variants: node being a sender of the frame, ECU models and variants defined in `diag/`, two descriptions naming the same software (by variant id or part number)
+* diagnostic addressing: `address` used without can-tp, unknown `cars`, a car named by several entries with the same transport, bus and protocol
 * cars: codes defined twice, and the nodes every AEE2004+ car should have (CMM, BSI, BSM, HDC, CMB)
 * translations: warns when `fr` is missing (`--no-lang-check` to disable), `--langs` prints the coverage per language
 * deprecated fields (`resolution`, `signed`, sized integer types, `diag_*` in nodes)

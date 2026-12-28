@@ -85,6 +85,42 @@ The physical value is `raw * factor + offset`. `sint` values are two's complemen
 
 When two observations of the same frame disagree (other length, other period, other meaning for the same bits...), do not pick one silently: describe the most common one, and add the other one in `alternatives`, at the frame level (partial override of the frame, `signals` then replaces the whole signal map) or at the signal level (partial override of the signal). Every alternative has a `note` explaining where/when it was seen.
 
+### Which description applies to a car
+
+The layout of a frame depends on the software of the ECU that sends it. When the ECU is known, name it in `sender_variants`, so that a tool can choose the description without guessing:
+
+```yaml
+senders: ['CMM']
+alternatives:
+  - note:
+      en: 'Seen on two cars with this engine ECU'
+    sender_variants:
+      CMM:                       # node, one of the senders
+        EDC17C60: ['T9_*']       # ECU model -> its software variants
+    length: 7
+```
+
+* The model is the directory name in `diag/{architecture}.{variant}/{node}/{model}/`, as in the `ecu_models` of the cars. The variants are the ids of its `ecu.yml`: a trailing `*` stands for every variant starting with that prefix, `*` alone for the whole model.
+* `sender_variants` can be given in an alternative of a frame, in an alternative of a signal, and in the frame itself, where it lists the ECUs the main description was confirmed on.
+* Only name what was seen. A frame that was checked on one variant says nothing about the other ones.
+
+To decode a frame of a car whose ECUs are identified:
+
+1. Take the file of the frame from the architecture variant of the car, or from the closest parent having it.
+2. Apply the alternative of the frame whose `sender_variants` names the sender. Without one, keep the main description.
+3. Do the same for each signal of the resulting description.
+
+The validator rejects two descriptions of the same frame (or two alternatives of the same signal) naming the same software, also when it is hidden behind two variant ids with the same part number. If a frame has several senders and the car has more than one of them, two alternatives can still match: the frame is then ambiguous. The main description is confirmed for a car only if the `sender_variants` of the frame name its ECU; an alternative without `sender_variants` is an observation that is not assigned yet.
+
+## Diagnostic addressing
+
+Each entry of `addressing` (`ecu.yml`) is a way to reach the ECU. Two fields are needed when the CAN IDs alone do not identify it:
+
+* `address`: several ECUs can share a pair of CAN IDs, eg. the LIN slaves behind a gateway. The first byte of every CAN frame (request and response) then holds the address of the ECU (ISO-TP extended addressing). `kline_address` is the equivalent for K-line.
+* `cars`: the same ECU model can have other CAN IDs in other cars, eg. because it is behind another gateway. An entry with `cars` is valid for these cars only. An entry without `cars` is valid for every car that no other entry with the same `transport`, `bus` and `protocol` names.
+
+Several entries with the same `transport`, `bus` and `protocol` and without `cars` mean that it is not known which one a car uses.
+
 ## Diagnostics with several ECU models
 
 When the same node exists as several ECU models (eg. engine ECUs from different suppliers, each with its own identifiers),
@@ -129,3 +165,5 @@ See [diag_ecu_model.yml](diag_ecu_model.yml).
 * cars: `brand`, `years`, `platform`, `optional_nodes`, per version `years`/`codes`, `architecture: 'none'` for non multiplexed cars
 * diagnostics: `ecu.yml`, `dids/`, `lids/` (KWP2000), `dtcs.yml`, `routines/`, `ioctls/`, `protocols/`
 * diagnostics: ECU models (`{node}/{model}/`), `variants`, `identification`, `alternatives`, `mapped`, actuator `tests`, `failure_types` (shared at the top of `dtcs.yml`, or per code)
+* `sender_variants`: ECU models and software variants a frame description or an alternative is valid for
+* diagnostics: `address` (ISO-TP extended addressing) and `cars` in the `addressing` entries

@@ -140,6 +140,8 @@ class Addressing(Model):
     request_id: int = None
     response_id: int = None
     functional_id: int = None
+    address: int = None           # can-tp: address byte of extended addressing, first byte of every CAN frame
+    cars: list = None             # cars it is valid for, None: those that no similar entry names
     kline_address: int = None
     kline_init: str = None
     bitrate: float = None
@@ -153,6 +155,8 @@ class Addressing(Model):
         Field('request_id', dump=hex_out(3)),
         Field('response_id', dump=hex_out(3)),
         Field('functional_id', dump=hex_out(3)),
+        Field('address', dump=hex_out()),
+        Field('cars', load=list_in),
         Field('kline_address', dump=hex_out()),
         Field('kline_init'),
         Field('bitrate'),
@@ -223,9 +227,19 @@ class DiagEcu(Model, Document):
     def uses_uds(self):
         return UDS in self.protocols or not any(p.startswith('KWP') for p in self.protocols)
 
-    def address(self, protocol=None, bus=None):
-        """First addressing entry matching a protocol and/or a bus"""
-        for a in self.addressing or []:
+    def addresses(self, car=None):
+        """Addressing entries valid for a car (every entry if ``car`` is None). An entry without ``cars`` is not valid
+        for a car named by another entry with the same transport, bus and protocol"""
+        entries = self.addressing or []
+        if car is None:
+            return list(entries)
+        named = {(a.transport, a.bus, a.protocol) for a in entries if car in (a.cars or [])}
+        return [a for a in entries
+                if car in (a.cars or []) or (not a.cars and (a.transport, a.bus, a.protocol) not in named)]
+
+    def address(self, protocol=None, bus=None, car=None):
+        """First addressing entry matching a protocol, a bus and/or a car"""
+        for a in self.addresses(car):
             if (protocol is None or a.protocol in (None, protocol)) and (bus is None or a.bus in (None, bus)):
                 return a
         return None
