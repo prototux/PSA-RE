@@ -134,9 +134,9 @@ def _signals_out(signals):
 @dataclass
 class MessageAlternative(Model):
     """A conflicting observation of a whole frame: ``note`` explains it, the other fields override the frame's.
-    ``signals``, when given, replaces the whole signal map. ``sender_variants`` gives the sender ECUs it is valid for"""
+    ``signals``, when given, replaces the whole signal map"""
     note: MultiLang = None
-    sender_variants: dict = None
+    ecu_variants: dict = None
     length: int = None
     length_min: int = None
     comment: MultiLang = None
@@ -147,7 +147,7 @@ class MessageAlternative(Model):
 
     FIELDS = (
         Field('note', load=ml_in, dump=ml_out),
-        Field('sender_variants'),
+        Field('ecu_variants'),
         Field('length'),
         Field('length_min'),
         Field('comment', load=ml_in, dump=ml_out),
@@ -176,7 +176,7 @@ class Message(Model, Document):
     observations: MultiLang = None
     periodicity: list = None
     senders: list = None
-    sender_variants: dict = None   # sender ECUs the main description was confirmed on
+    ecu_variants: dict = None
     receivers: list = None
     isotp: IsoTp = None
     van: Van = None
@@ -196,7 +196,7 @@ class Message(Model, Document):
         Field('observations', load=ml_in, dump=ml_out),
         Field('periodicity', load=list_in),
         Field('senders', load=list_in),
-        Field('sender_variants'),
+        Field('ecu_variants'),
         Field('receivers', load=list_in),
         Field('isotp', load=IsoTp.from_dict, dump=lambda b: b.to_dict()),
         Field('van', load=Van.from_dict, dump=lambda b: b.to_dict()),
@@ -363,7 +363,7 @@ class Message(Model, Document):
         alt = self.alternatives[index]
         d = self.to_dict()
         d.pop('alternatives', None)
-        d.pop('sender_variants', None)   # they confirm the main description, not the alternative
+        d.pop('ecu_variants', None)
         over = alt.to_dict()
         over.pop('note', None)
         d.update(over)
@@ -372,14 +372,10 @@ class Message(Model, Document):
         return m
 
     def for_ecus(self, ecus):
-        """Copy of the frame as sent by the ECUs of a car, with the matching alternatives applied.
-
-        ``ecus`` gives the identified ECUs: ``{'VCU': ('E_VCU', 'P2_V1')}`` (node -> model, software variant; the
-        variant is None when it is not known). The main description is kept where no alternative names one of them.
-        ValueError if several alternatives match, as the frame cannot be decoded with certainty then.
-        """
+        """Copy of the frame with the alternatives seen on the given ECUs applied: ``{'VCU': ('E_VCU', 'P2_V1')}``
+        (node -> model, variant or None if unknown). ValueError if several alternatives match"""
         def matching(alternatives, where):
-            found = [i for i, a in enumerate(alternatives or []) if matches_sender(a.sender_variants, ecus)]
+            found = [i for i, a in enumerate(alternatives or []) if matches_sender(a.ecu_variants, ecus)]
             if len(found) > 1:
                 raise ValueError(f'{where}: alternatives {found} all match {ecus}')
             return found[0] if found else None

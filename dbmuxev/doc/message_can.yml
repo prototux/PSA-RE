@@ -15,9 +15,6 @@ observations:              # optional, how the frame behaves on the bus
   fr: "N'est plus émise quelques secondes après la coupure du contact"
 periodicity: ['10ms']      # list of: 'NNNms' (period), 'trigger' (on change/event), 'request' (only when asked)
 senders: ['CMM']           # nodes sending it (defined in nodes/<ARCH>.<variant>.yml)
-sender_variants:           # optional, sender ECUs this description was confirmed on
-  CMM:                     # node (one of the senders)
-    EDC17C60: ['T9_V1']    # ECU model (directory in diag/): variants of its ecu.yml ('T9_*': prefix, '*': all)
 receivers: ['BSI', 'BVA']  # nodes using it
 
 signals:
@@ -57,9 +54,8 @@ signals:
       - note:
           en: 'Seen as a single bit on older engine ECUs'
           fr: 'Vu comme un seul bit sur les anciens calculateurs moteur'
-        sender_variants:   # optional, sender ECUs this alternative is valid for (also in alternatives of the frame)
-          CMM:
-            EDC17C60: ['B9_*']
+        ecu_variants:      # optional, sender ECUs it is valid for: node -> model -> variants of its ecu.yml ('*': all)
+          CMM: {EDC17C60: ['B9_*']}
         bits: '3.7'
 
   UNUSED_1:

@@ -162,7 +162,7 @@ The physical value is `raw * factor + offset` (factor 1 and offset 0 when they a
 | `unused: true` | bits with no known meaning |
 | `mux_selector` / `mux` | multiplexed frames: the selector signal tells which signals are present, each multiplexed signal lists the selector `values` it belongs to |
 | `alternatives` | conflicting observations of the same frame or signal (another length, period, layout or scaling, seen on some cars or software versions): the main description is the most common one, each alternative has a `note` |
-| `sender_variants` | ECU models and software variants of the sender that the frame description or the alternative is valid for, see [which description applies to a car](dbmuxev/doc/README.md#which-description-applies-to-a-car) |
+| `ecu_variants` | ECU models and software variants (of the sender) the frame or the alternative was seen on |
 | `observations` | how and when the frame is sent, differences between car generations |
 | `senders: []` | the sender is not known yet (marked `# TODO: find the sender(s)`) |
 | `alt_names` | other names of the frame or signal, to help searching |
@@ -177,8 +177,7 @@ automatic gearbox, `CMB` the instrument cluster, `BSM` the under-hood fuse box, 
 
 Each ECU model has its own directory, because ECUs with the same role (an engine ECU, a BSI...) come from different
 suppliers and generations, each with its own identifiers. `ecu.yml` tells how to reach it (the diagnostic CAN IDs or
-K-line address, the protocol, the address byte `address` of ECUs sharing the same CAN IDs, and the `cars` an entry is
-valid for when they differ), which sessions and services it supports, and how to tell its software variants apart.
+K-line address, the protocol), which sessions and services it supports, and how to tell its software variants apart.
 
 Data identifiers use the same `params` format as frame signals, with byte 1 being the first data byte after the
 identifier. For a UDS DID, read `22 F1 8B`, the ECU answers `62 F1 8B` followed by the data that `params` describes:

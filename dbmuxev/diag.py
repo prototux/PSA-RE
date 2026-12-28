@@ -140,8 +140,8 @@ class Addressing(Model):
     request_id: int = None
     response_id: int = None
     functional_id: int = None
-    address: int = None           # can-tp: address byte of extended addressing, first byte of every CAN frame
-    cars: list = None             # cars it is valid for, None: those that no similar entry names
+    address: int = None           # ISO-TP extended addressing
+    cars: list = None
     kline_address: int = None
     kline_init: str = None
     bitrate: float = None
@@ -228,8 +228,7 @@ class DiagEcu(Model, Document):
         return UDS in self.protocols or not any(p.startswith('KWP') for p in self.protocols)
 
     def addresses(self, car=None):
-        """Addressing entries valid for a car (every entry if ``car`` is None). An entry without ``cars`` is not valid
-        for a car named by another entry with the same transport, bus and protocol"""
+        """Addressing entries valid for a car (default: all). Entries naming the car replace the similar ones without cars"""
         entries = self.addressing or []
         if car is None:
             return list(entries)

@@ -218,7 +218,7 @@ class Validator:
         self.archs = {}
         self.nodes = {}       # 'AEE2004.full' -> {node: data}
         self.frames_by_bus = defaultdict(list)
-        self.ecu_models = {}  # node -> {model: {variant id: [part numbers]}}, see node_models()
+        self.ecu_models = {}  # node -> {model: {variant id: [part numbers]}}
 
     # ---- schema ----
     def schema_validator(self, kind):
@@ -503,12 +503,11 @@ class Validator:
         for i, alt in enumerate(data.get('alternatives') or []):
             if isinstance(alt, dict) and 'signals' in alt:
                 self.check_signals(path, alt['signals'] or {}, alt.get('length', data.get('length')), ftype, f'alternatives/{i}/signals')
-        self.check_frame_sender_variants(path, data)
+        self.check_frame_ecu_variants(path, data)
 
-    # ---- sender variants ----
+    # ---- ECU variants ----
     def node_models(self, node):
-        """{model: {variant id: [part numbers]}} of a node, from its ecu.yml files in every architecture variant.
-        Only loaded for the nodes used in a sender_variants"""
+        """{model: {variant id: [part numbers]}} of a node"""
         if node not in self.ecu_models:
             models = {}
             for path in sorted(glob.glob(os.path.join(self.root, 'diag', '*', node, '*', 'ecu.yml'))):
@@ -520,35 +519,34 @@ class Validator:
             self.ecu_models[node] = models
         return self.ecu_models[node]
 
-    def check_frame_sender_variants(self, path, data):
+    def check_frame_ecu_variants(self, path, data):
         senders = data.get('senders') or []
-        main = self.check_sender_variants(path, data.get('sender_variants'), senders, 'sender_variants')
+        main = self.check_ecu_variants(path, data.get('ecu_variants'), senders, 'ecu_variants')
         named = [('the main description', main)]
-        self.check_signal_sender_variants(path, data.get('signals'), senders, 'signals')
+        self.check_signal_ecu_variants(path, data.get('signals'), senders, 'signals')
         for i, alt in enumerate(data.get('alternatives') or []):
             if not isinstance(alt, dict):
                 continue
             where = f'alternatives/{i}'
             alt_senders = alt.get('senders') or senders
-            named.append((where, self.check_sender_variants(path, alt.get('sender_variants'), alt_senders,
-                                                            f'{where}/sender_variants')))
-            self.check_signal_sender_variants(path, alt.get('signals'), alt_senders, f'{where}/signals')
-        self.check_sender_variants_overlap(path, named, 'alternatives')
+            named.append((where, self.check_ecu_variants(path, alt.get('ecu_variants'), alt_senders,
+                                                         f'{where}/ecu_variants')))
+            self.check_signal_ecu_variants(path, alt.get('signals'), alt_senders, f'{where}/signals')
+        self.check_ecu_variants_overlap(path, named, 'alternatives')
 
-    def check_signal_sender_variants(self, path, signals, senders, where):
+    def check_signal_ecu_variants(self, path, signals, senders, where):
         for name, sig in (signals if isinstance(signals, dict) else {}).items():
             alts = (sig.get('alternatives') if isinstance(sig, dict) else None) or []
             w = f'{where}/{name}/alternatives'
-            named = [(f'{w}/{i}', self.check_sender_variants(path, alt.get('sender_variants'), senders,
-                                                             f'{w}/{i}/sender_variants'))
+            named = [(f'{w}/{i}', self.check_ecu_variants(path, alt.get('ecu_variants'), senders,
+                                                          f'{w}/{i}/ecu_variants'))
                      for i, alt in enumerate(alts) if isinstance(alt, dict)]
-            self.check_sender_variants_overlap(path, named, w)
+            self.check_ecu_variants_overlap(path, named, w)
 
-    def check_sender_variants(self, path, sender_variants, senders, where):
-        """Checks the references of a sender_variants map. Returns the software it names, as a set of
-        (node, model, part number or variant id); (node, model, '*') stands for the whole model"""
+    def check_ecu_variants(self, path, ecu_variants, senders, where):
+        """Returns the software it names: {(node, model, variant id, part number or '*')}"""
         out = set()
-        for node, models in (sender_variants if isinstance(sender_variants, dict) else {}).items():
+        for node, models in (ecu_variants if isinstance(ecu_variants, dict) else {}).items():
             if node not in senders:
                 self.report.error(path, f"node '{node}' is not a sender of the frame", where=where)
             for model, patterns in (models if isinstance(models, dict) else {}).items():
@@ -574,8 +572,7 @@ class Validator:
                     self.report.warn(path, f"variants with the same part numbers are not listed: {', '.join(same)}", where=w)
         return out
 
-    def check_sender_variants_overlap(self, path, named, where):
-        """One software must not have two descriptions, else the frame cannot be decoded with certainty"""
+    def check_ecu_variants_overlap(self, path, named, where):
         for i, (name1, ecus1) in enumerate(named):
             for name2, ecus2 in named[i + 1:]:
                 common = {(n, m) for n, m, v in ecus1 for n2, m2, v2 in ecus2

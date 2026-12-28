@@ -437,10 +437,10 @@ class TestMessage(RepoTestCase):
 
     def test_for_ecus(self):
         def alternative(models, **over):
-            return dict(note={'en': 'Seen'}, sender_variants={'CMM': models}, **over)
+            return dict(note={'en': 'Seen'}, ecu_variants={'CMM': models}, **over)
         m = Message.from_dict({
             'id': 0x100, 'name': 'TEST', 'type': 'can', 'length': 8, 'senders': ['CMM'],
-            'sender_variants': {'CMM': {'EDC17': ['*']}},
+            'ecu_variants': {'CMM': {'EDC17': ['*']}},
             'signals': {'ENERGY': {'bits': '1.7-2.0', 'factor': 32,
                                    'alternatives': [{'note': {'en': 'Not assigned'}, 'factor': 10},
                                                     alternative({'EDC17': ['P2_*']}, factor=43)]}},
@@ -456,8 +456,8 @@ class TestMessage(RepoTestCase):
         self.assertEqual(str(energy('MD1', 'V3').bits), '1.7-2.0')
         self.assertEqual(m.for_ecus({}).length, 8)
         other = m.for_ecus({'CMM': ('MD1', 'V1')})
-        self.assertEqual((other.length, other.sender_variants), (4, {'CMM': {'MD1': ['V1', 'V2']}}))
-        self.assertIsNone(m.with_alternative(0).extra.get('sender_variants'))
+        self.assertEqual((other.length, other.ecu_variants), (4, {'CMM': {'MD1': ['V1', 'V2']}}))
+        self.assertIsNone(m.with_alternative(0).extra.get('ecu_variants'))
         self.assertEqual(m['ENERGY'].factor, 32)                  # the original is unchanged
         self.assertEqual(Message.from_dict(m.to_dict()).to_dict(), m.to_dict())
         m.alternatives.append(m.alternatives[0].copy())
@@ -774,8 +774,6 @@ class TestSchema(RepoTestCase):
 
 
 class TestValidator(RepoTestCase):
-    """Checks of tools/validate.py that need several files"""
-
     ECU = '''
 node: 'CMM'
 model: 'EDC17'
@@ -817,9 +815,9 @@ variants:
 
     @staticmethod
     def alternatives(*models):
-        return ''.join(f"  - note:\n      en: 'Seen'\n    sender_variants:\n      {m}\n    length: 6\n" for m in models)
+        return ''.join(f"  - note:\n      en: 'Seen'\n    ecu_variants:\n      {m}\n    length: 6\n" for m in models)
 
-    def test_sender_variants(self):
+    def test_ecu_variants(self):
         def problems(*models):
             return ' '.join(self.validate(self.alternatives(*models)))
         self.assertEqual(problems("CMM: {EDC17: ['*']}"), '')
@@ -832,7 +830,7 @@ variants:
         self.assertIn('both valid', same_part)
         self.assertIn('same part numbers are not listed: T9_V1', same_part)
         self.assertIn('both valid', ' '.join(self.validate(
-            self.alternatives("CMM: {EDC17: ['T9_V2']}") + "sender_variants:\n  CMM: {EDC17: ['T9_*']}\n")))
+            self.alternatives("CMM: {EDC17: ['T9_V2']}") + "ecu_variants:\n  CMM: {EDC17: ['T9_*']}\n")))
 
     def test_addressing(self):
         entry = "  - transport: '%s'\n    protocol: 'UDS'\n    address: %s\n    cars: [%s]\n"
