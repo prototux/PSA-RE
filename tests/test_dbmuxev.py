@@ -18,7 +18,7 @@ from dbmuxev import (BitRange, Database, DiagData, Message, NegativeResponse, Si
                      lin_checksum, lin_protected_id, psa_seed_key, raw_to_dtc, set_language)
 from dbmuxev import _yaml, isotp  # noqa: E402
 from dbmuxev.bits import be_to_le, extract, insert, le_to_be  # noqa: E402
-from dbmuxev.diag import check_response  # noqa: E402
+from dbmuxev.diag import DiagEcu, check_response  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 
@@ -435,6 +435,35 @@ class TestMessage(RepoTestCase):
         self.assertIn('overlap', problems)
         self.assertIn('outside', problems)
 
+    def test_for_ecus(self):
+        def alternative(models, **over):
+            return dict(note={'en': 'Seen'}, ecu_variants={'CMM': models}, **over)
+        m = Message.from_dict({
+            'id': 0x100, 'name': 'TEST', 'type': 'can', 'length': 8, 'senders': ['CMM'],
+            'ecu_variants': {'CMM': {'EDC17': ['*']}},
+            'signals': {'ENERGY': {'bits': '1.7-2.0', 'factor': 32,
+                                   'alternatives': [{'note': {'en': 'Not assigned'}, 'factor': 10},
+                                                    alternative({'EDC17': ['P2_*']}, factor=43)]}},
+            'alternatives': [alternative({'MD1': ['V1', 'V2']}, length=4,
+                                         signals={'ENERGY': {'bits': '3.7-4.0'}})]})
+
+        def energy(*ecu):
+            return m.for_ecus({'BSI': ('BSI2010', 'P2_V1'), 'CMM': ecu})['ENERGY']
+        self.assertEqual(energy('EDC17', 'P2_V1').factor, 43)
+        self.assertEqual(energy('EDC17', 'T9_V1').factor, 32)
+        self.assertEqual(energy('EDC17', None).factor, 32)        # unknown variant: only '*' matches
+        self.assertEqual(str(energy('MD1', 'V2').bits), '3.7-4.0')
+        self.assertEqual(str(energy('MD1', 'V3').bits), '1.7-2.0')
+        self.assertEqual(m.for_ecus({}).length, 8)
+        other = m.for_ecus({'CMM': ('MD1', 'V1')})
+        self.assertEqual((other.length, other.ecu_variants), (4, {'CMM': {'MD1': ['V1', 'V2']}}))
+        self.assertIsNone(m.with_alternative(0).extra.get('ecu_variants'))
+        self.assertEqual(m['ENERGY'].factor, 32)                  # the original is unchanged
+        self.assertEqual(Message.from_dict(m.to_dict()).to_dict(), m.to_dict())
+        m.alternatives.append(m.alternatives[0].copy())
+        with self.assertRaises(ValueError):
+            m.for_ecus({'CMM': ('MD1', 'V1')})
+
     def test_edit_signals(self):
         m = self.db['ARCH.full']['HS.IS'].frame(0x208)
         m.rename_signal('MODE', 'PAGE')
@@ -594,6 +623,19 @@ class TestDiag(RepoTestCase):
         self.assertEqual(lid.write_request({'CODE': 0x1234}), bytes.fromhex('3B801234'))
         self.assertEqual(lid.decode_response('61 80 12 34')['CODE'].value, 0x1234)
 
+    def test_addressing_per_car(self):
+        ecu = DiagEcu.from_dict({'node': 'CCE', 'protocols': ['UDS'], 'addressing': [
+            {'transport': 'can-tp', 'protocol': 'UDS', 'request_id': 0x732, 'response_id': 0x712, 'address': 0x78},
+            {'transport': 'can-tp', 'protocol': 'UDS', 'request_id': 0x737, 'response_id': 0x717, 'address': 0x78,
+             'cars': ['P2']},
+            {'transport': 'can-tp', 'protocol': 'EOBD', 'request_id': 0x7E0, 'response_id': 0x7E8}]})
+        self.assertEqual([a.request_id for a in ecu.addresses('P2')], [0x737, 0x7E0])
+        self.assertEqual([a.request_id for a in ecu.addresses('P8')], [0x732, 0x7E0])
+        self.assertEqual(len(ecu.addresses()), 3)
+        self.assertEqual(ecu.address(protocol='UDS', car='P2').address, 0x78)
+        self.assertEqual(ecu.address(protocol='UDS').request_id, 0x732)
+        self.assertEqual(repr(ecu.to_dict()['addressing'][0]['address']), '0x78')
+
     def test_shared_failure_types(self):
         from dbmuxev.diag import DtcTable
         text = textwrap.dedent('''\
@@ -729,6 +771,74 @@ class TestSchema(RepoTestCase):
         m.name = 'bad name'
         m['ENGINE_RPM'].type = 'number'
         self.assertEqual(len(schema_errors(m, schema_path=path)), 2)
+
+
+class TestValidator(RepoTestCase):
+    ECU = '''
+node: 'CMM'
+model: 'EDC17'
+protocols: ['UDS']
+cars: ['T9', 'P2']
+addressing:
+  - transport: 'can-tp'
+    protocol: 'UDS'
+    request_id: 0x6A8
+    response_id: 0x688
+%s
+variants:
+  P2_V1:
+    parts: ['1234']
+  T9_V1:
+    parts: ['1234']
+  T9_V2:
+    parts: ['5678']
+'''
+
+    def validate(self, frame_part='', addressing_part=''):
+        import importlib.util
+        path = os.path.join(ROOT, 'tools', 'validate.py')
+        if importlib.util.find_spec('jsonschema') is None or not os.path.isfile(path):
+            self.skipTest('no validator')
+        spec = importlib.util.spec_from_file_location('validate', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        root = self.db.root
+        ecu = os.path.join(root, 'diag', 'ARCH.full', 'CMM', 'EDC17', 'ecu.yml')
+        frame = os.path.join(root, 'buses', 'ARCH.full', 'HS.IS', '208.yml')
+        for path, text in ((ecu, self.ECU % addressing_part), (frame, FRAME_208 + frame_part),
+                           (os.path.join(root, 'cars', 'P2.yml'), "codes: {}\nversions: {}\n")):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(text)
+        items = module.Validator(root, check_langs=False).run().items
+        return [i['message'] for i in items if i['file'].endswith(('208.yml', 'EDC17/ecu.yml'))]
+
+    @staticmethod
+    def alternatives(*models):
+        return ''.join(f"  - note:\n      en: 'Seen'\n    ecu_variants:\n      {m}\n    length: 6\n" for m in models)
+
+    def test_ecu_variants(self):
+        def problems(*models):
+            return ' '.join(self.validate(self.alternatives(*models)))
+        self.assertEqual(problems("CMM: {EDC17: ['*']}"), '')
+        self.assertEqual(problems("CMM: {EDC17: ['P2_*', 'T9_V1']}", "CMM: {EDC17: ['T9_V2']}"), '')
+        self.assertIn('not a sender', problems("BSI: {EDC17: ['*']}"))
+        self.assertIn('model not found', problems("CMM: {MD1: ['*']}"))
+        self.assertIn("'P5_*' is not defined", problems("CMM: {EDC17: ['P5_*']}"))
+        self.assertIn('both valid', problems("CMM: {EDC17: ['*']}", "CMM: {EDC17: ['T9_V2']}"))
+        same_part = problems("CMM: {EDC17: ['P2_V1']}", "CMM: {EDC17: ['T9_V1']}")
+        self.assertIn('both valid', same_part)
+        self.assertIn('same part numbers are not listed: T9_V1', same_part)
+        self.assertIn('both valid', ' '.join(self.validate(
+            self.alternatives("CMM: {EDC17: ['T9_V2']}") + "ecu_variants:\n  CMM: {EDC17: ['T9_*']}\n")))
+
+    def test_addressing(self):
+        entry = "  - transport: '%s'\n    protocol: 'UDS'\n    address: %s\n    cars: [%s]\n"
+        self.assertEqual(self.validate(addressing_part=entry % ('can-tp', '0x78', "'P2'")), [])
+        self.assertIn('only for can-tp', ' '.join(self.validate(addressing_part=entry % ('k-line', '0x78', "'P2'"))))
+        self.assertIn('not found', ' '.join(self.validate(addressing_part=entry % ('can-tp', '0x78', "'P9'"))))
+        self.assertIn('several entries', ' '.join(self.validate(addressing_part=(entry % ('can-tp', '0x78', "'P2'")) * 2)))
+        self.assertIn('maximum', ' '.join(self.validate(addressing_part=entry % ('can-tp', '0x178', "'P2'"))))
 
 
 @unittest.skipUnless(os.path.isfile(os.path.join(ROOT, 'architectures.yml')) and os.path.isdir(os.path.join(ROOT, 'buses')),

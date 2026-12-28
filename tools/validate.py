@@ -16,6 +16,7 @@ Requires: pyyaml, jsonschema  (pip install -r tools/requirements.txt)
 """
 
 import argparse
+import glob
 import json
 import os
 import re
@@ -217,6 +218,7 @@ class Validator:
         self.archs = {}
         self.nodes = {}       # 'AEE2004.full' -> {node: data}
         self.frames_by_bus = defaultdict(list)
+        self.ecu_models = {}  # node -> {model: {variant id: [part numbers]}}
 
     # ---- schema ----
     def schema_validator(self, kind):
@@ -501,6 +503,82 @@ class Validator:
         for i, alt in enumerate(data.get('alternatives') or []):
             if isinstance(alt, dict) and 'signals' in alt:
                 self.check_signals(path, alt['signals'] or {}, alt.get('length', data.get('length')), ftype, f'alternatives/{i}/signals')
+        self.check_frame_ecu_variants(path, data)
+
+    # ---- ECU variants ----
+    def node_models(self, node):
+        """{model: {variant id: [part numbers]}} of a node"""
+        if node not in self.ecu_models:
+            models = {}
+            for path in sorted(glob.glob(os.path.join(self.root, 'diag', '*', node, '*', 'ecu.yml'))):
+                data, _ = load_yaml(path)
+                if isinstance(data, dict):
+                    variants = models.setdefault(os.path.basename(os.path.dirname(path)), {})
+                    for vid, v in (data.get('variants') or {}).items():
+                        variants.setdefault(vid, []).extend((v or {}).get('parts') or [])
+            self.ecu_models[node] = models
+        return self.ecu_models[node]
+
+    def check_frame_ecu_variants(self, path, data):
+        senders = data.get('senders') or []
+        main = self.check_ecu_variants(path, data.get('ecu_variants'), senders, 'ecu_variants')
+        named = [('the main description', main)]
+        self.check_signal_ecu_variants(path, data.get('signals'), senders, 'signals')
+        for i, alt in enumerate(data.get('alternatives') or []):
+            if not isinstance(alt, dict):
+                continue
+            where = f'alternatives/{i}'
+            alt_senders = alt.get('senders') or senders
+            named.append((where, self.check_ecu_variants(path, alt.get('ecu_variants'), alt_senders,
+                                                         f'{where}/ecu_variants')))
+            self.check_signal_ecu_variants(path, alt.get('signals'), alt_senders, f'{where}/signals')
+        self.check_ecu_variants_overlap(path, named, 'alternatives')
+
+    def check_signal_ecu_variants(self, path, signals, senders, where):
+        for name, sig in (signals if isinstance(signals, dict) else {}).items():
+            alts = (sig.get('alternatives') if isinstance(sig, dict) else None) or []
+            w = f'{where}/{name}/alternatives'
+            named = [(f'{w}/{i}', self.check_ecu_variants(path, alt.get('ecu_variants'), senders,
+                                                          f'{w}/{i}/ecu_variants'))
+                     for i, alt in enumerate(alts) if isinstance(alt, dict)]
+            self.check_ecu_variants_overlap(path, named, w)
+
+    def check_ecu_variants(self, path, ecu_variants, senders, where):
+        """Returns the software it names: {(node, model, variant id, part number or '*')}"""
+        out = set()
+        for node, models in (ecu_variants if isinstance(ecu_variants, dict) else {}).items():
+            if node not in senders:
+                self.report.error(path, f"node '{node}' is not a sender of the frame", where=where)
+            for model, patterns in (models if isinstance(models, dict) else {}).items():
+                w = f'{where}/{node}/{model}'
+                known = self.node_models(node).get(model)
+                if known is None:
+                    self.report.error(path, f"ECU model not found (no diag/<arch>.<variant>/{node}/{model}/ecu.yml)", where=w)
+                    continue
+                ids = set()
+                for p in patterns if isinstance(patterns, list) else []:
+                    if not isinstance(p, str):
+                        continue
+                    found = {v for v in known if (v.startswith(p[:-1]) if p.endswith('*') else v == p)}
+                    if p == '*':
+                        out.add((node, model, '*'))
+                    elif not found:
+                        self.report.error(path, f"variant '{p}' is not defined in ecu.yml", where=w)
+                    ids |= found
+                parts = {part for v in ids for part in known[v]}
+                out |= {(node, model, x) for x in ids | parts}
+                same = sorted(v for v in known if v not in ids and parts & set(known[v]))
+                if same:
+                    self.report.warn(path, f"variants with the same part numbers are not listed: {', '.join(same)}", where=w)
+        return out
+
+    def check_ecu_variants_overlap(self, path, named, where):
+        for i, (name1, ecus1) in enumerate(named):
+            for name2, ecus2 in named[i + 1:]:
+                common = {(n, m) for n, m, v in ecus1 for n2, m2, v2 in ecus2
+                          if (n, m) == (n2, m2) and (v == v2 or '*' in (v, v2))}
+                for node, model in sorted(common):
+                    self.report.error(path, f"{name1} and {name2} are both valid for the same variants of {node}/{model}", where=where)
 
     def check_signals(self, path, signals, length, ftype, where):
         if not isinstance(signals, dict):
@@ -588,6 +666,24 @@ class Validator:
                         self.report.error(p, f'id 0x{fid:X} defined by {len(paths)} files, use <ID>_<SUFFIX>.yml names')
 
     # ---- diag ----
+    def check_addressing(self, path, data):
+        named = defaultdict(set)   # (transport, bus, protocol) -> cars named by an entry
+        for i, entry in enumerate(data.get('addressing') or []):
+            if not isinstance(entry, dict):
+                continue
+            where = f'addressing/{i}'
+            if 'address' in entry and entry.get('transport') != 'can-tp':
+                self.report.error(path, "'address' is only for can-tp (k-line: kline_address)", where=where)
+            key = (entry.get('transport'), entry.get('bus'), entry.get('protocol'))
+            for car in entry.get('cars') or []:
+                if not os.path.isfile(os.path.join(self.root, 'cars', f'{car}.yml')):
+                    self.report.error(path, f"car '{car}' not found (cars/{car}.yml)", where=where)
+                elif car not in (data.get('cars') or [car]):
+                    self.report.warn(path, f"car '{car}' is not in the cars of this ECU model", where=where)
+                if car in named[key]:
+                    self.report.error(path, f"car '{car}' has several entries with the same transport, bus and protocol", where=where)
+                named[key].add(car)
+
     def check_diag(self):
         ddir = os.path.join(self.root, 'diag')
         if not os.path.isdir(ddir):
@@ -623,6 +719,8 @@ class Validator:
                 self.walk_multilang(data, path, '')
                 if isinstance(data, dict):
                     base = dirpath if kind in ('diag_ecu', 'diag_dtcs') else os.path.dirname(dirpath)
+                    if kind == 'diag_ecu':
+                        self.check_addressing(path, data)
                     if kind == 'diag_ecu' and isinstance(data.get('variants'), dict):
                         ecu_variants[base] = set(data['variants'])
                     if kind in ('diag_data', 'diag_routine', 'diag_ioctl'):

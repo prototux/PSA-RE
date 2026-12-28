@@ -249,6 +249,27 @@
       },
       "additionalProperties": false
     },
+    "ecu_variants": {
+      "description": "ECUs (senders of the frame) a description is valid for: node -> ECU model (directory in diag/) -> variant ids of its ecu.yml, or PREFIX_* / * patterns",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/definitions/node_name"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^([A-Z][A-Z0-9_]*\\*?|\\*)$"
+          }
+        }
+      }
+    },
     "signal_alternative": {
       "type": "object",
       "required": [
@@ -257,6 +278,9 @@
       "properties": {
         "note": {
           "$ref": "#/definitions/multilang"
+        },
+        "ecu_variants": {
+          "$ref": "#/definitions/ecu_variants"
         },
         "bits": {
           "$ref": "#/definitions/bits"
@@ -372,6 +396,10 @@
             "$ref": "#/definitions/node_name"
           },
           "uniqueItems": true
+        },
+        "ecu_variants": {
+          "$ref": "#/definitions/ecu_variants",
+          "description": "Sender ECUs the main description was confirmed on"
         },
         "receivers": {
           "type": "array",
@@ -567,6 +595,9 @@
       "properties": {
         "note": {
           "$ref": "#/definitions/multilang"
+        },
+        "ecu_variants": {
+          "$ref": "#/definitions/ecu_variants"
         },
         "length": {
           "type": "integer",
@@ -1162,6 +1193,21 @@
               },
               "functional_id": {
                 "$ref": "#/definitions/hex_or_int"
+              },
+              "address": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255,
+                "description": "First byte of every CAN frame (ISO-TP extended addressing), when several ECUs share the CAN IDs"
+              },
+              "cars": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string"
+                },
+                "description": "Cars (cars/<project>.yml) this entry is valid for (default: those not named by an entry with the same transport, bus and protocol)"
               },
               "kline_address": {
                 "$ref": "#/definitions/hex_or_int"

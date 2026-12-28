@@ -83,7 +83,7 @@ The physical value is `raw * factor + offset`. `sint` values are two's complemen
 
 ## Conflicting observations
 
-When two observations of the same frame disagree (other length, other period, other meaning for the same bits...), do not pick one silently: describe the most common one, and add the other one in `alternatives`, at the frame level (partial override of the frame, `signals` then replaces the whole signal map) or at the signal level (partial override of the signal). Every alternative has a `note` explaining where/when it was seen.
+When two observations of the same frame disagree (other length, other period, other meaning for the same bits...), do not pick one silently: describe the most common one, and add the other one in `alternatives`, at the frame level (partial override of the frame, `signals` then replaces the whole signal map) or at the signal level (partial override of the signal). Every alternative has a `note` explaining where/when it was seen, and `ecu_variants` when the ECU sending it is known: node -> ECU model -> its `variants` (see below), eg. `CMM: {EDC17C60: ['T9_*']}`. The frame itself can have `ecu_variants` too, for the ECUs its main description was confirmed on.
 
 ## Diagnostics with several ECU models
 
@@ -92,6 +92,8 @@ each model gets its own directory: `diag/{architecture}.{variant}/{node}/{model}
 Its `ecu.yml` then has a `model`, the `cars` it was seen on, how to read its part number (`identification`) and its
 software `variants` (variant id -> part numbers and cars).
 
+* `addressing` entries can have an `address` (ISO-TP extended addressing, for ECUs sharing their CAN IDs, eg. LIN slaves) and the
+  `cars` they are valid for. Without `cars`, an entry is valid for the cars not named by another entry of the same transport, bus and protocol.
 * `dids/`, `lids/`, `routines/`, `ioctls/` documents can have `variants`: the variant ids (of `ecu.yml`) they were seen on.
   A trailing `*` stands for every variant starting with that prefix (`A51_*`). Without `variants`, the document applies to every variant.
 * When variants disagree on the layout of the same identifier, the most common layout is described and the others go in
@@ -123,9 +125,9 @@ See [diag_ecu_model.yml](diag_ecu_model.yml).
 * `periodicity` is always a list (`['100ms']`, `['trigger']`, `['500ms', 'trigger']`, `['request']`)
 * signal `type`: `uint`, `sint`, `bool`, `enum`, `bcd`, `str`, `bytes`, `float` (the sized types and `signed` are deprecated); `resolution` is deprecated in favour of `factor`; `unit` is `units`
 * signal `byte_order` (little endian values do exist), `default`, `mux`/`mux_selector`, `receivers`
-* `alternatives` for conflicting observations
+* `alternatives` for conflicting observations, `ecu_variants`
 * nodes: `diag` addressing summary, `released`
 * architectures: `parent`, `years`, `status`; `ev` means evolution
 * cars: `brand`, `years`, `platform`, `optional_nodes`, per version `years`/`codes`, `architecture: 'none'` for non multiplexed cars
 * diagnostics: `ecu.yml`, `dids/`, `lids/` (KWP2000), `dtcs.yml`, `routines/`, `ioctls/`, `protocols/`
-* diagnostics: ECU models (`{node}/{model}/`), `variants`, `identification`, `alternatives`, `mapped`, actuator `tests`, `failure_types` (shared at the top of `dtcs.yml`, or per code)
+* diagnostics: ECU models (`{node}/{model}/`), `variants`, `address` and `cars` of the `addressing` entries, `identification`, `alternatives`, `mapped`, actuator `tests`, `failure_types` (shared at the top of `dtcs.yml`, or per code)

@@ -162,6 +162,7 @@ The physical value is `raw * factor + offset` (factor 1 and offset 0 when they a
 | `unused: true` | bits with no known meaning |
 | `mux_selector` / `mux` | multiplexed frames: the selector signal tells which signals are present, each multiplexed signal lists the selector `values` it belongs to |
 | `alternatives` | conflicting observations of the same frame or signal (another length, period, layout or scaling, seen on some cars or software versions): the main description is the most common one, each alternative has a `note` |
+| `ecu_variants` | ECU models and software variants (of the sender) the frame or the alternative was seen on |
 | `observations` | how and when the frame is sent, differences between car generations |
 | `senders: []` | the sender is not known yet (marked `# TODO: find the sender(s)`) |
 | `alt_names` | other names of the frame or signal, to help searching |

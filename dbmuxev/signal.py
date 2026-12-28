@@ -116,20 +116,34 @@ class Mux:
         return {'selector': self.selector, 'values': hex_out()(self.values)}
 
 
+def matches_sender(ecu_variants, ecus):
+    """True if ``ecu_variants`` names one of the ECUs ``{node: (model, variant)}`` (variant None: only matched by '*')"""
+    for node, (model, variant) in ecus.items():
+        for pattern in ((ecu_variants or {}).get(node) or {}).get(model) or []:
+            if pattern == '*' or pattern == variant:
+                return True
+            if variant is not None and pattern.endswith('*') and variant.startswith(pattern[:-1]):
+                return True
+    return False
+
+
 @dataclass
 class SignalAlternative(Model):
     """A conflicting observation of a signal: ``note`` explains it, the other fields override the signal's"""
     note: MultiLang = None
+    ecu_variants: dict = None
     overrides: dict = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data, **kwargs):
         data = dict(data or {})
         note = MultiLang.of(data.pop('note', None))
-        return cls(note=note, overrides=data)
+        return cls(note=note, ecu_variants=data.pop('ecu_variants', None), overrides=data)
 
     def to_dict(self):
         out = {'note': dict(self.note)} if self.note else {}
+        if self.ecu_variants is not None:
+            out['ecu_variants'] = self.ecu_variants
         for k, v in self.overrides.items():
             if isinstance(v, (BitRange, MultiLang, ValueTable)):
                 v = str(v) if isinstance(v, BitRange) else v.to_dict()
@@ -278,6 +292,7 @@ class Signal(Model):
         d.pop('alternatives', None)
         d.update(alt.to_dict())
         d.pop('note', None)
+        d.pop('ecu_variants', None)
         return Signal.from_dict(d, name=self.name)
 
     # ---- raw <-> physical ----

@@ -15,7 +15,8 @@ It checks every YAML file (architectures, nodes, cars, bus frames, diagnostics) 
 * YAML traps: duplicate keys (the first one is silently lost), keys like `010:` or `01:` (read as octal/decimal by YAML, write them in hex), tabs, non UTF-8 files, BOM
 * file names: `<ID>.yml` must match the frame `id`, several frames with the same ID must use `<ID>_<SUFFIX>.yml`, bus directories must be `<network>.<bus>` of `architectures.yml`, diag file names must match the identifier
 * frames: bits inside the frame length, bit ranges in transmission order, overlapping signals (multiplexed signals with exclusive `mux` values are allowed to overlap), value tables that don't fit in the signal width, `invalid`/`default` values, `min > max`, `bool` signals wider than 1 bit, frame type vs bus protocol (a `van` frame on a CAN bus...), 29 bit IDs without `extended`
-* references: senders/receivers/nodes defined in `nodes/<arch>.<variant>.yml` (following the variant `parent`), buses and networks of nodes and cars, `mux` selectors, symlinks
+* references: senders/receivers/nodes defined in `nodes/<arch>.<variant>.yml` (following the variant `parent`), buses and networks of nodes and cars, `mux` selectors, symlinks, `ecu_variants`, `cars` of the diag addressing
+* `ecu_variants` or `cars` of several alternatives / addressing entries naming the same software or car
 * cars: codes defined twice, and the nodes every AEE2004+ car should have (CMM, BSI, BSM, HDC, CMB)
 * translations: warns when `fr` is missing (`--no-lang-check` to disable), `--langs` prints the coverage per language
 * deprecated fields (`resolution`, `signed`, sized integer types, `diag_*` in nodes)
